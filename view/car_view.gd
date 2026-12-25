@@ -15,6 +15,7 @@ var _beam: SpotLight3D
 var _roll := 0.0
 var _pitch := 0.0
 var _wheel_angle := 0.0
+var _smoke: Array = []           # 后轮两团漂移胎烟 [CPUParticles3D, CPUParticles3D]
 
 
 func _ready() -> void:
@@ -144,6 +145,10 @@ func _build() -> void:
 			spin.add_child(rim)
 			wheels.append({"pivot": wp, "spin": spin, "front": front})
 
+	# 后轮胎烟（漂移时喷出，世界空间留在车后）
+	_make_smoke(Vector3(-0.80, 0.30, 1.36))
+	_make_smoke(Vector3(0.80, 0.30, 1.36))
+
 	# 夜间大灯光束
 	_beam = SpotLight3D.new()
 	_beam.position = Vector3(0, 0.8, -2.2)
@@ -154,6 +159,62 @@ func _build() -> void:
 	_beam.light_color = Color("fff0cc")
 	_beam.visible = false
 	pivot.add_child(_beam)
+
+
+func _make_smoke(pos: Vector3) -> void:
+	var p := CPUParticles3D.new()
+	p.position = pos
+	p.amount = 52
+	p.lifetime = 1.15
+	p.local_coords = false
+	p.emitting = false
+	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	p.emission_sphere_radius = 0.2
+	p.direction = Vector3(0.0, 0.8, 0.7)
+	p.spread = 55.0
+	p.gravity = Vector3(0.0, 0.8, 0.0)
+	p.initial_velocity_min = 0.5
+	p.initial_velocity_max = 1.9
+	p.damping_min = 0.9
+	p.damping_max = 1.8
+	p.scale_amount_min = 0.55
+	p.scale_amount_max = 0.9
+	var c := Curve.new()
+	c.add_point(Vector2(0.0, 0.5))
+	c.add_point(Vector2(0.45, 1.7))
+	c.add_point(Vector2(1.0, 3.3))
+	p.scale_amount_curve = c
+	var g := Gradient.new()
+	g.offsets = PackedFloat32Array([0.0, 0.25, 1.0])
+	g.colors = PackedColorArray([
+		Color(0.90, 0.89, 0.86, 0.0),
+		Color(0.90, 0.89, 0.86, 0.40),
+		Color(0.86, 0.85, 0.82, 0.0),
+	])
+	p.color_ramp = g
+	var qm := QuadMesh.new()
+	qm.size = Vector2(1.0, 1.0)
+	var sm := StandardMaterial3D.new()
+	sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	sm.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	sm.billboard_keep_scale = true
+	sm.vertex_color_use_as_albedo = true
+	var tex := GradientTexture2D.new()
+	var tg := Gradient.new()
+	tg.offsets = PackedFloat32Array([0.0, 0.45, 1.0])
+	tg.colors = PackedColorArray([Color(1, 1, 1, 1), Color(1, 1, 1, 0.55), Color(1, 1, 1, 0)])
+	tex.gradient = tg
+	tex.fill = GradientTexture2D.FILL_RADIAL
+	tex.fill_from = Vector2(0.5, 0.5)
+	tex.fill_to = Vector2(1.0, 0.5)
+	tex.width = 64
+	tex.height = 64
+	sm.albedo_texture = tex
+	qm.material = sm
+	p.mesh = qm
+	pivot.add_child(p)
+	_smoke.append(p)
 
 
 func _add_plate(text: String, pos: Vector3, yaw: float, h: float) -> void:
@@ -176,14 +237,19 @@ func update_view(dt: float, m: VehicleModel, night: float = 0.0) -> void:
 	_roll = lerpf(_roll, clampf(-m.lat_acc * 0.011, -0.07, 0.07), 1.0 - exp(-dt * 6.0))
 	_pitch = lerpf(_pitch, clampf(m.acc * 0.009, -0.035, 0.03), 1.0 - exp(-dt * 6.0))
 	pivot.rotation = Vector3(_pitch, 0.0, _roll)
-	# 车轮
+	# 车轮：前轮随车速滚动；拉手刹时后轮抱死停转
 	_wheel_angle -= m.speed * dt / 0.32
 	for w in wheels:
 		var spin: Node3D = w.spin
-		spin.rotation.x = _wheel_angle
+		if w.front or not m.handbrake:
+			spin.rotation.x = _wheel_angle
 		if w.front:
 			var wp: Node3D = w.pivot
 			wp.rotation.y = m.steer
+	# 漂移胎烟：侧滑或手刹抱死时后轮冒烟
+	var sliding: bool = (absf(m.lat_v) > 0.7 and m.total_speed() > 2.2) or (m.handbrake and m.total_speed() > 2.0)
+	for p in _smoke:
+		(p as CPUParticles3D).emitting = sliding
 	# 灯光
 	var braking: bool = m.brake > 0.05 or m.handbrake
 	match m.headlight:

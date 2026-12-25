@@ -68,6 +68,11 @@ var _bov_len := 0.5
 var _bov_amp := 0.0
 var _bov_flutter := 0.0
 var _flut_phase := 0.0
+# ── 轮胎尖叫（漂移 / 手刹抱死）──
+var _sq_phase := 0.0
+var _sq_freq := 1200.0
+var _sq_amp := 0.0
+var _sq_amp_t := 0.0
 
 
 func _ready() -> void:
@@ -143,16 +148,28 @@ func update(dt: float, m: VehicleModel, active: bool) -> void:
 	_prev_thr = m.throttle if on else 0.0
 	_prev_active = on
 
-	# ── 哨音 / 进气嘶声目标 ──
+	# ── 哨音 / 进气嘶声目标（参考 Turbo-Boost 素材：主体峰值 1.4~1.9kHz 随速度上扫）──
 	var spool := clampf(_boost, 0.0, 1.0)
 	var rpm01b := clampf((m.rpm - 800.0) / 4700.0, 0.0, 1.0)
-	_wh_freq_t = 1300.0 + 4300.0 * spool * (0.45 + 0.55 * rpm01b)
-	_wh_amp_t = 0.075 * spool * (0.40 + 0.60 * load)
-	_hiss_t = 0.055 * spool
+	_wh_freq_t = 1050.0 + 2500.0 * spool * (0.55 + 0.45 * rpm01b)
+	_wh_amp_t = 0.085 * spool * (0.40 + 0.60 * load)
+	_hiss_t = 0.060 * spool
 	var kk := minf(1.0, dt * 14.0)
 	_wh_freq = lerpf(_wh_freq, _wh_freq_t, kk)
 	_wh_amp = lerpf(_wh_amp, _wh_amp_t, kk)
 	_hiss_g = lerpf(_hiss_g, _hiss_t, kk)
+
+	# ── 轮胎尖叫目标（参考 Tire-Skid 素材：约 1.3kHz 窄带尖啸 + 噪声）──
+	var vtot := m.total_speed()
+	var skid_t := 0.0
+	if on and vtot > 2.0:
+		var slide := clampf((absf(m.lat_v) - 0.5) / 4.2, 0.0, 1.0)
+		var lock := 0.55 if (m.handbrake and absf(m.speed) > 1.2) else 0.0
+		skid_t = clampf(slide + lock * clampf(vtot / 8.0, 0.35, 1.0), 0.0, 1.0) * clampf(vtot / 6.0, 0.25, 1.0)
+	_sq_amp_t = 0.20 * skid_t
+	var sq_target_f := 1080.0 + 420.0 * clampf(vtot / 14.0, 0.0, 1.0) - 140.0 * absf(m.drift_slip)
+	_sq_freq = lerpf(_sq_freq, sq_target_f, minf(1.0, dt * 10.0))
+	_sq_amp = lerpf(_sq_amp, _sq_amp_t, minf(1.0, dt * (20.0 if _sq_amp_t > _sq_amp else 10.0)))
 
 	# 谐波亮度（高次谐波随负载变强）
 	var k := minf(1.0, dt * 12.0)
@@ -215,6 +232,10 @@ func _push_frames(frames: int) -> void:
 	var bflut := _bov_flutter
 	var fph := _flut_phase
 	var bov_on := bt < blen
+	# 轮胎尖叫
+	var sq_phase := _sq_phase
+	var sq_inc := TWO_PI * _sq_freq / float(MIX_RATE)
+	var sq_amp := _sq_amp
 	for i in frames:
 		w += dw
 		if w >= TWO_PI:
@@ -271,7 +292,14 @@ func _push_frames(frames: int) -> void:
 						pp = sp * sp * sp * 1.35
 					pulse = lerpf(1.0, pp, bflut)
 				turbo += hp * bamp * eb * pulse * 0.62
-		var v := lp * 0.82 + turbo
+		# 轮胎尖叫层：约 1.1~1.5kHz 基频 + 2/3 阶泛音 + 少量嘶声，轻微抖动
+		var sq := 0.0
+		if sq_amp > 0.0008:
+			sq_phase += sq_inc * (1.0 + 0.016 * sin(wh * 3.0))
+			if sq_phase >= TWO_PI:
+				sq_phase -= TWO_PI
+			sq = (sin(sq_phase) + 0.48 * sin(sq_phase * 2.0 + 0.4) + 0.22 * sin(sq_phase * 3.0 + 0.9) + hp * 0.35) * sq_amp * (0.82 + 0.18 * sin(wh))
+		var v := lp * 0.82 + turbo + sq
 		buf[i] = Vector2(clampf(v, -0.96, 0.96), clampf(v, -0.96, 0.96))
 	_w = w
 	_w_half = wh
@@ -285,4 +313,5 @@ func _push_frames(frames: int) -> void:
 	_bov_t = bt
 	_bov_flutter = bflut
 	_flut_phase = fph
+	_sq_phase = sq_phase
 	_pb.push_buffer(buf)

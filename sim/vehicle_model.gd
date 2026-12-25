@@ -28,11 +28,21 @@ const BRAKE_DECEL := 7.4
 const HANDBRAKE_DECEL := 5.2
 const MAX_STEER := 0.80
 const A_LAT_MAX := 6.4
+# 漂移：正常行驶横向抓地很高（几乎不侧滑）；拉手刹甩尾时后轮失去侧向抓地
+const GRIP_LAT := 26.0           # 正常横向减速度 m/s²（快速收住侧滑）
+const GRIP_LAT_DRIFT := 1.6      # 手刹漂移时后轮残余侧向抓地
+const HANDBRAKE_DRIFT_DECEL := 1.0   # 漂移中后轮抱死滑动的纵向减速度（比正常刹车小得多）
+const A_LAT_MAX_DRIFT := 15.0    # 漂移时允许的横摆角速度上限（受侧向加速度约束更宽松）
+const DRIFT_YAW_GAIN := 1.45     # 手刹时转向横摆增益
+const DRIFT_MIN_SPEED := 3.0     # 低于此速度拉手刹只是停车，不甩尾
 
 # ── 状态 ──
 var pos := Vector2.ZERO
 var yaw := 0.0
-var speed := 0.0               # 纵向速度 m/s（前进为正）
+var speed := 0.0               # 纵向速度 m/s（沿车头方向，前进为正）
+var lat_v := 0.0               # 横向速度 m/s（沿车身右侧为正），漂移时非零
+var drifting := false          # 当前是否处于漂移（大侧滑角）
+var drift_slip := 0.0          # 侧滑角 rad（atan2(lat_v, |speed|)）
 var steer := 0.0               # 当前前轮转角 rad（左正）
 var steer_in := -1.0           # 输入：转向 -1..1（左正）
 var throttle := 0.0
@@ -70,6 +80,9 @@ func reset(p: Vector2, yaw_: float, g: int = 0, handbrake_on: bool = false, engi
 	pos = p
 	yaw = yaw_
 	speed = 0.0
+	lat_v = 0.0
+	drifting = false
+	drift_slip = 0.0
 	steer = 0.0
 	steer_in = -1.0
 	throttle = 0.0
@@ -100,7 +113,16 @@ func right() -> Vector2:
 
 
 func speed_kmh() -> float:
-	return absf(speed) * 3.6
+	return sqrt(speed * speed + lat_v * lat_v) * 3.6
+
+
+func total_speed() -> float:
+	return sqrt(speed * speed + lat_v * lat_v)
+
+
+## 侧滑角（度），漂移时绝对值变大
+func slip_deg() -> float:
+	return rad_to_deg(atan2(lat_v, maxf(absf(speed), 0.6)))
 
 
 func signed_kmh() -> float:
@@ -207,6 +229,12 @@ func step(dt: float) -> void:
 	var rate := 3.4 if absf(steer_in) > 0.05 else 4.2
 	steer = move_toward(steer, target, rate * dt)
 
+	# ── 漂移状态：拉手刹 + 有车速（按合速度算）+ 打方向（或已经在侧滑）──
+	var f0 := forward()
+	var r0 := right()
+	var vtot0 := sqrt(speed * speed + lat_v * lat_v)
+	var hb_drift := handbrake and vtot0 > DRIFT_MIN_SPEED and (absf(steer_in) > 0.12 or absf(lat_v) > 0.8)
+
 	# ── 纵向 ──
 	var a := 0.0
 	if engine_on and gear != 0 and throttle > 0.01 and shift_timer <= 0.02:
@@ -222,6 +250,9 @@ func step(dt: float) -> void:
 		a -= signf(speed) * (0.26 + 0.055 * float(mini(absi(gear), 4)))
 	if spd > 0.05:
 		a -= signf(speed) * (0.00075 * speed * speed + 0.10)
+	# 漂移时后轮抱死侧滑，纵向阻力反而小；平路正常拉手刹仍按 HANDBRAKE_DECEL 减速
+	if hb_drift and absf(lat_v) > 1.0:
+		a -= signf(speed) * 0.45
 	speed += a * dt
 	acc = a
 
@@ -229,26 +260,55 @@ func step(dt: float) -> void:
 	if brake > 0.01:
 		decel = brake * BRAKE_DECEL
 	if handbrake:
-		decel = maxf(decel, HANDBRAKE_DECEL)
+		var hb := HANDBRAKE_DECEL
+		if hb_drift:
+			hb = HANDBRAKE_DRIFT_DECEL
+		decel = maxf(decel, hb)
 	if decel > 0.0:
 		if absf(speed) <= decel * dt:
 			speed = 0.0
 		else:
 			speed -= signf(speed) * decel * dt
 
+	# ── 横向抓地：正常几乎立刻收住侧滑，漂移时后轮残余抓地很小 ──
+	var grip_lat := GRIP_LAT_DRIFT if hb_drift else GRIP_LAT
+	if absf(lat_v) > 0.001:
+		if absf(lat_v) <= grip_lat * dt:
+			lat_v = 0.0
+		else:
+			lat_v -= signf(lat_v) * grip_lat * dt
+
 	# ── 横摆 ──
 	var yr := 0.0
 	if spd > 0.05:
 		yr = speed * tan(steer) / WHEELBASE
+		var alat := A_LAT_MAX
+		if hb_drift:
+			# 后轮抱死失去侧向抓地：车尾向外甩，横摆响应更快、上限更高；
+			# 侧滑角越大前轮越饱和，横摆增益回落，避免无限打转
+			var sat := clampf(1.0 - (absf(drift_slip) - 0.55) / 0.75, 0.22, 1.0)
+			yr *= 1.0 + (DRIFT_YAW_GAIN - 1.0) * sat
+			alat = A_LAT_MAX_DRIFT
 		if spd > 1.2:
-			var max_yr := A_LAT_MAX / spd
+			var max_yr := alat / spd
 			if absf(yr) > max_yr:
 				yr = signf(yr) * max_yr
-	yaw_rate = lerpf(yaw_rate, yr, 1.0 - exp(-dt * 22.0))
+	yaw_rate = lerpf(yaw_rate, yr, 1.0 - exp(-dt * (10.0 if hb_drift else 22.0)))
 	yaw += yaw_rate * dt
 	lat_acc = speed * yaw_rate
-	pos += forward() * speed * dt
-	odo += spd * dt
+
+	# ── 世界速度守恒：车头转过一个角度后，把旧的世界速度重新分解到新车轴 ──
+	#    这就是「车头已经甩进去、车身还在按原方向滑」的漂移来源
+	var vel_w := f0 * speed + r0 * lat_v
+	pos += vel_w * dt
+	var f1 := forward()
+	var r1 := right()
+	speed = vel_w.dot(f1)
+	lat_v = vel_w.dot(r1)
+	var vtot := sqrt(speed * speed + lat_v * lat_v)
+	drift_slip = atan2(lat_v, maxf(absf(speed), 0.6)) if vtot > 0.5 else 0.0
+	drifting = absf(drift_slip) > 0.17 and vtot > 4.0
+	odo += vtot * dt
 
 	# ── 转速 ──
 	var rpm_target := 0.0
@@ -262,8 +322,8 @@ func step(dt: float) -> void:
 			rpm_target = minf(maxf(rg, IDLE_RPM + throttle * 1500.0), REDLINE_RPM)
 	rpm = lerpf(rpm, rpm_target, 1.0 - exp(-dt * 12.0))
 
-	# ── 熄火判定（2 档及以上转速过低）──
-	if engine_on and gear >= 2 and shift_timer <= 0.0 and spd > 0.15 and spd * GEAR_RATIO[gear] * RPM_PER_MS < STALL_RPM:
+	# ── 熄火判定（2 档及以上转速过低；拉手刹漂移时视作踩下离合，不熄火）──
+	if engine_on and gear >= 2 and shift_timer <= 0.0 and not handbrake and spd > 0.15 and spd * GEAR_RATIO[gear] * RPM_PER_MS < STALL_RPM:
 		stall_timer += dt
 		if stall_timer > 0.3:
 			_stall()

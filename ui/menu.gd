@@ -97,7 +97,7 @@ func _build() -> void:
 	grid.add_child(_key_chip("A D", "转向"))
 	grid.add_child(_key_chip("1-5", "挂档"))
 	grid.add_child(_key_chip("R", "倒档"))
-	grid.add_child(_key_chip("空格", "手刹"))
+	grid.add_child(_key_chip("空格", "手刹·漂移"))
 	grid.add_child(_key_chip("Q E", "转向灯"))
 	grid.add_child(_key_chip("L", "灯光"))
 	grid.add_child(_key_chip("C", "视角"))

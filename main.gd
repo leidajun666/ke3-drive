@@ -8,6 +8,7 @@ const REC_PATH := "user://ke3_records.cfg"
 var route: RoutePlan
 var world: CourseBuilder
 var car_view: CarView
+var skids: SkidMarks
 var audio: EngineAudio
 var cam: DriveCamera
 var ui: CanvasLayer
@@ -34,6 +35,10 @@ var _shot_dir := ""
 var _fast_steps := 1
 var _free_hint := -1
 var _free_s := 0.0
+var _drift_cur := 0.0
+var _drift_total := 0
+var _drift_hold := 0.0
+var _scripted := false           # 截图模式：由脚本直接给油/转向，不读键盘
 
 
 func _ready() -> void:
@@ -45,6 +50,9 @@ func _ready() -> void:
 	world.name = "World"
 	add_child(world)
 	world.build()
+	skids = SkidMarks.new()
+	skids.name = "SkidMarks"
+	world.add_child(skids)
 	model = VehicleModel.new()
 	audio = EngineAudio.new()
 	audio.name = "EngineAudio"
@@ -122,6 +130,7 @@ func start_mode(m: String) -> void:
 	cam.mode = 0
 	cam.snap(model)
 	_halt_t = 0.0
+	_reset_drift_state()
 	if m == "exam":
 		session = ExamSession.new()
 		session.setup(route)
@@ -250,6 +259,37 @@ func _clear_traffic() -> void:
 		session.traffic.clear()
 
 
+func _reset_drift_state() -> void:
+	_drift_cur = 0.0
+	_drift_total = 0
+	_drift_hold = 0.0
+	if skids != null:
+		skids.clear()
+	if hud != null:
+		hud.set_drift(false, 0.0, 0.0, 0)
+
+
+## 自由练习漂移计分：侧滑角 × 合速度积分，回正 0.55s 后结算
+func _update_drift(dt: float) -> void:
+	if mode != "free" or state != "driving":
+		return
+	var v := model.total_speed()
+	var on := model.drifting and v > 4.5
+	if on:
+		_drift_cur += absf(model.drift_slip) * v * 5.0 * dt
+		_drift_hold = 0.0
+	elif _drift_cur > 0.0:
+		_drift_hold += dt
+		if _drift_hold > 0.55:
+			var banked := int(_drift_cur)
+			_drift_total += banked
+			if banked >= 15:
+				hud.banner("漂移 +%d 分" % banked, "pass")
+			_drift_cur = 0.0
+			_drift_hold = 0.0
+	hud.set_drift(on, absf(model.slip_deg()), _drift_cur, _drift_total)
+
+
 func _actors() -> Array:
 	if session != null:
 		return session.traffic
@@ -294,6 +334,7 @@ func _reset_free() -> void:
 	autopilot = null
 	model.reset(CourseData.START_POS, 0.0, 1, true, true)
 	_free_hint = -1
+	_reset_drift_state()
 	cam.snap(model)
 	hud.clear_transient()
 	hud.banner("已回到起点", "info")
@@ -379,7 +420,7 @@ func _sim_step(dt: float) -> void:
 		return
 	if auto_demo and autopilot != null:
 		autopilot.drive(dt, model, session.drive_clock if session != null else clock)
-	else:
+	elif not _scripted:
 		_read_input()
 	model.step(dt)
 	if session != null:
@@ -388,6 +429,8 @@ func _sim_step(dt: float) -> void:
 
 func _refresh_visuals(dt: float) -> void:
 	car_view.update_view(dt, model, _night)
+	if skids != null:
+		skids.update_marks(model, state == "driving")
 	cam.follow(dt, model)
 	for e in traffic_views:
 		var a: TrafficActor = e.actor
@@ -429,8 +472,10 @@ func _process(delta: float) -> void:
 				break
 	else:
 		_sim_step(dt)
-	audio.update(dt, model, state == "driving")
-	_refresh_visuals(dt)
+	var vdt := DT * float(_fast_steps) if _fast_steps > 1 else dt
+	audio.update(vdt, model, state == "driving")
+	_update_drift(vdt)
+	_refresh_visuals(vdt)
 
 
 # ══════════════════════════════════════════════════════════════════
@@ -564,5 +609,42 @@ func _run_shots() -> void:
 	start_mode("free")
 	await _wait_frames(25)
 	await _save_shot("12_free.png")
+	# 漂移演示：直路加速 → 拉手刹打方向甩尾 → 回正，保存胎烟 / 胎痕 / 计分画面
+	# 截图模式窗口常跑在无垂直同步的高帧率下，用 3 倍定步长推进保证 0.6s 内甩出明显侧滑
+	_scripted = true
+	_fast_steps = 3
+	start_mode("free")
+	_scripted = true
+	_fast_steps = 3
+	model.reset(Vector2(1.75, -30.0), 0.0, 2, false, true)
+	model.speed = 11.5
+	model.rpm = model.rpm_in_gear(2, 11.5)
+	_free_hint = -1
+	cam.snap(model)
+	for _i in 16:
+		model.throttle = 0.9
+		model.steer_in = 0.0
+		model.handbrake = false
+		await get_tree().process_frame
+	var shot_done := false
+	for _i in 24:
+		model.throttle = 0.55
+		model.steer_in = 1.0
+		model.handbrake = true
+		await get_tree().process_frame
+		if not shot_done and absf(model.slip_deg()) > 24.0:
+			shot_done = true
+			await _save_shot("13_drift.png")
+		if shot_done:
+			break
+	for _i in 22:
+		model.throttle = 0.35
+		model.steer_in = 0.0
+		model.handbrake = false
+		await get_tree().process_frame
+		if _i == 17:
+			await _save_shot("14_drift_exit.png")
+	_scripted = false
+	_fast_steps = 1
 	print("[shot] done")
 	get_tree().quit()

@@ -423,7 +423,7 @@ func _build_props() -> void:
 	_fence_barrier(white, red, -7.0, 7.0, 80.2, PI, "道路封闭 · 禁止通行")
 	_fence_barrier(white, red, -7.0, 7.0, -860.2, 0.0, "道路封闭 · 禁止通行")
 	_fence_barrier(white, red, -7.0, 7.0, -300.0, PI * 0.5, "道路封闭 · 禁止通行", Vector2(-260.2, 0.0))
-	_fence_barrier(white, red, -7.0, 7.0, -40.0, PI, "道路封闭 · 禁止通行", Vector2(0.0, 0.0), Vector2(160.0, 0.0))
+	_fence_barrier(white, red, -7.0, 7.0, -40.0, PI, "道路封闭 · 禁止通行", Vector2(160.0, 0.0))
 
 	poles.commit(self, "PropPoles", MatUtil.flat(Color("5b5a58"), 0.6, 0.3))
 	boards_blue.commit(self, "SignsBlue", MatUtil.flat(Color(0.18, 0.36, 0.54), 0.7))

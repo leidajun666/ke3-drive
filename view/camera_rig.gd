@@ -28,7 +28,7 @@ func snap(m: VehicleModel) -> void:
 func _targets(m: VehicleModel) -> Array:
 	var f := Vector3(m.forward().x, 0.0, m.forward().y)
 	var car := Vector3(m.pos.x, 0.0, m.pos.y)
-	var v := absf(m.speed)
+	var v := m.total_speed()
 	match mode:
 		1:
 			return [car + f * 1.15 + Vector3(0, 1.14, 0), car + f * 14.0 + Vector3(0, 1.0, 0), 68.0 + minf(v * 0.32, 12.0)]

@@ -22,6 +22,12 @@ var _speedo: Control
 var _minimap: Control
 var _guide: Control
 var _guide_lbl: Label
+var _drift_chip: PanelContainer
+var _drift_lbl: Label
+var _drift_on := false
+var _drift_deg := 0.0
+var _drift_cur := 0.0
+var _drift_total := 0
 var _exam: bool = true
 var _dash_t := 0.0
 var _next_item: Dictionary = {}
@@ -329,6 +335,22 @@ func _build() -> void:
 	_speedo.custom_minimum_size = Vector2(268, 262)
 	sp.add_child(_speedo)
 
+	# ── 漂移提示（自由练习，位于速度表上方）──
+	_drift_chip = _panel(Color(0.075, 0.065, 0.055, 0.82), UiTheme.AMBER, 8, 8)
+	_drift_chip.anchor_left = 1.0
+	_drift_chip.anchor_right = 1.0
+	_drift_chip.anchor_top = 1.0
+	_drift_chip.anchor_bottom = 1.0
+	_drift_chip.offset_left = -292.0
+	_drift_chip.offset_right = -24.0
+	_drift_chip.offset_top = -330.0
+	_drift_chip.offset_bottom = -294.0
+	_drift_chip.visible = false
+	add_child(_drift_chip)
+	_drift_lbl = UiTheme.label("", 15, UiTheme.AMBER, false)
+	_drift_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_drift_chip.add_child(_drift_lbl)
+
 	# ── 小地图 ──
 	var mp := _panel(UiTheme.HUD_BG, UiTheme.HUD_LINE, 12, 10)
 	mp.anchor_left = 0.0
@@ -385,11 +407,18 @@ func set_exam(exam: bool) -> void:
 	_lbl_count.visible = exam
 	if not exam:
 		_lbl_item.text = "自由练习"
-		_lbl_hint.text = "P 教练演示（自动驾驶） · Backspace 复位 · C 切换视角 · Q/E 转向灯 · 空格 手刹 · M 静音"
+		_lbl_hint.text = "高速中按住 空格 + 转向 甩尾漂移 · P 教练演示 · C 切换视角 · Q/E 转向灯 · M 静音 · Backspace 复位"
 		_toast_box.visible = false
 	else:
 		_toast_box.visible = true
 		_lbl_hint.text = ""
+
+
+func set_drift(on: bool, deg: float, cur: float, total: int) -> void:
+	_drift_on = on
+	_drift_deg = deg
+	_drift_cur = cur
+	_drift_total = total
 
 
 func clear_transient() -> void:
@@ -463,7 +492,7 @@ func tick(dt: float, m: VehicleModel, session: ExamSession, route: RoutePlan, ac
 
 	# 速度表
 	var sp: Speedo = _speedo
-	sp.kmh = absf(m.speed) * 3.6
+	sp.kmh = m.total_speed() * 3.6
 	sp.gear = ("%s 档" % m.gear_name()) if m.gear != 0 and m.engine_on else ("N 档" if m.engine_on else "熄火")
 	sp.rpm = m.rpm
 	sp.sig_l = m.sig_left
@@ -476,6 +505,23 @@ func tick(dt: float, m: VehicleModel, session: ExamSession, route: RoutePlan, ac
 	sp.engine_on = m.engine_on
 	sp.clock = clock
 	sp.queue_redraw()
+
+	# 漂移提示（仅自由练习）
+	if mode == "free":
+		var show := _drift_on or _drift_cur > 0.5 or _drift_total > 0
+		_drift_chip.visible = show
+		if show:
+			if _drift_on:
+				_drift_lbl.text = "漂移 %d°　+%d　累计 %d" % [int(round(_drift_deg)), int(_drift_cur), _drift_total]
+				_drift_lbl.add_theme_color_override("font_color", UiTheme.AMBER)
+			elif _drift_cur > 0.5:
+				_drift_lbl.text = "漂移 +%d　累计 %d" % [int(_drift_cur), _drift_total]
+				_drift_lbl.add_theme_color_override("font_color", UiTheme.AMBER)
+			else:
+				_drift_lbl.text = "漂移累计 %d 分" % _drift_total
+				_drift_lbl.add_theme_color_override("font_color", UiTheme.HUD_SOFT)
+	else:
+		_drift_chip.visible = false
 
 	# 小地图
 	var mm: Minimap = _minimap
