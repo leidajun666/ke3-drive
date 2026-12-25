@@ -168,14 +168,14 @@ func _update_sfx(dt: float, m: VehicleModel, on: bool, spool: float, skid: float
 
 	# 涡轮哨音循环：增压越高越响、音调越高
 	var rpm01 := clampf((m.rpm - 800.0) / 4700.0, 0.0, 1.0)
-	var tv_t := clampf(0.05 + 0.55 * spool, 0.0, 0.60) if (on and m.engine_on and spool > 0.04) else 0.0
+	var tv_t := clampf(0.04 + 0.44 * spool, 0.0, 0.48) if (on and m.engine_on and spool > 0.04) else 0.0
 	_turbo_vol = lerpf(_turbo_vol, tv_t, minf(1.0, dt * (6.0 if tv_t > _turbo_vol else 4.0)))
 	if _turbo_vol > 0.005:
 		if not _p_turbo.playing:
 			_p_turbo.play()
 			played.turbo += 1
 		_p_turbo.volume_db = linear_to_db(_turbo_vol)
-		_p_turbo.pitch_scale = 0.80 + 0.46 * spool + 0.16 * rpm01
+		_p_turbo.pitch_scale = 0.78 + 0.20 * spool + 0.10 * rpm01
 	elif _p_turbo.playing:
 		_p_turbo.stop()
 
@@ -262,7 +262,7 @@ func update(dt: float, m: VehicleModel, active: bool) -> void:
 		# 真实泄压「咻」采样：增压越高越响、音调越高（随增压收小）
 		if _sfx_ready:
 			_p_bov.volume_db = linear_to_db(clampf(0.22 + 0.48 * _boost, 0.0, 0.70))
-			_p_bov.pitch_scale = 1.45 + 0.55 * _boost
+			_p_bov.pitch_scale = 1.18 + 0.36 * _boost
 			_p_bov.play()
 			played.bov += 1
 	_prev_thr = m.throttle if on else 0.0
@@ -271,9 +271,9 @@ func update(dt: float, m: VehicleModel, active: bool) -> void:
 	# ── 哨音 / 进气嘶声目标（参考 Turbo-Boost 素材：主体峰值 1.4~1.9kHz 随速度上扫）──
 	var spool := clampf(_boost, 0.0, 1.0)
 	var rpm01b := clampf((m.rpm - 800.0) / 4700.0, 0.0, 1.0)
-	_wh_freq_t = 1050.0 + 2500.0 * spool * (0.55 + 0.45 * rpm01b)
-	_wh_amp_t = 0.055 * spool * (0.40 + 0.60 * load)
-	_hiss_t = 0.040 * spool
+	_wh_freq_t = 620.0 + 1000.0 * spool * (0.50 + 0.50 * rpm01b)
+	_wh_amp_t = 0.028 * spool * (0.40 + 0.60 * load)
+	_hiss_t = 0.022 * spool
 	var kk := minf(1.0, dt * 14.0)
 	_wh_freq = lerpf(_wh_freq, _wh_freq_t, kk)
 	_wh_amp = lerpf(_wh_amp, _wh_amp_t, kk)
