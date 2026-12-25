@@ -103,6 +103,7 @@ func _build() -> void:
 	grid.add_child(_key_chip("C", "视角"))
 	grid.add_child(_key_chip("I", "重新点火"))
 	grid.add_child(_key_chip("H", "双闪"))
+	grid.add_child(_key_chip("M", "静音"))
 	grid.add_child(_key_chip("Esc", "暂停"))
 
 	var grow := Control.new()

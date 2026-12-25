@@ -385,7 +385,7 @@ func set_exam(exam: bool) -> void:
 	_lbl_count.visible = exam
 	if not exam:
 		_lbl_item.text = "自由练习"
-		_lbl_hint.text = "P 教练演示（自动驾驶） · Backspace 复位 · C 切换视角 · Q/E 转向灯 · 空格 手刹"
+		_lbl_hint.text = "P 教练演示（自动驾驶） · Backspace 复位 · C 切换视角 · Q/E 转向灯 · 空格 手刹 · M 静音"
 		_toast_box.visible = false
 	else:
 		_toast_box.visible = true

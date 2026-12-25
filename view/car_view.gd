@@ -94,10 +94,11 @@ func _build() -> void:
 	_box(Vector3(0.34, 0.12, 0.06), Vector3(-0.60, 0.74, -2.26), _mat_head)
 	_box(Vector3(0.40, 0.11, 0.05), Vector3(0.58, 0.84, 2.27), _mat_tail)
 	_box(Vector3(0.40, 0.11, 0.05), Vector3(-0.58, 0.84, 2.27), _mat_tail)
-	_box(Vector3(0.11, 0.10, 0.06), Vector3(0.83, 0.74, -2.26), _mat_sig_l)
-	_box(Vector3(0.11, 0.10, 0.06), Vector3(-0.83, 0.74, -2.26), _mat_sig_r)
-	_box(Vector3(0.12, 0.10, 0.05), Vector3(0.83, 0.84, 2.27), _mat_sig_l)
-	_box(Vector3(0.12, 0.10, 0.05), Vector3(-0.93, 0.84, 2.27), _mat_sig_r)
+	# 车头朝 -Z，因此 +X 是车身右侧、-X 是左侧
+	_box(Vector3(0.11, 0.10, 0.06), Vector3(0.83, 0.74, -2.26), _mat_sig_r)
+	_box(Vector3(0.11, 0.10, 0.06), Vector3(-0.83, 0.74, -2.26), _mat_sig_l)
+	_box(Vector3(0.12, 0.10, 0.05), Vector3(0.83, 0.84, 2.27), _mat_sig_r)
+	_box(Vector3(0.12, 0.10, 0.05), Vector3(-0.93, 0.84, 2.27), _mat_sig_l)
 	_box(Vector3(0.20, 0.08, 0.05), Vector3(0.30, 0.70, 2.275), _mat_rev)
 	_box(Vector3(0.20, 0.08, 0.05), Vector3(-0.30, 0.70, 2.275), _mat_rev)
 	# 车顶「考试车」灯箱

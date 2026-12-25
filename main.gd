@@ -8,6 +8,7 @@ const REC_PATH := "user://ke3_records.cfg"
 var route: RoutePlan
 var world: CourseBuilder
 var car_view: CarView
+var audio: EngineAudio
 var cam: DriveCamera
 var ui: CanvasLayer
 var hud: Hud
@@ -45,6 +46,9 @@ func _ready() -> void:
 	add_child(world)
 	world.build()
 	model = VehicleModel.new()
+	audio = EngineAudio.new()
+	audio.name = "EngineAudio"
+	add_child(audio)
 	car_view = CarView.new()
 	car_view.name = "Car"
 	world.add_child(car_view)
@@ -325,6 +329,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			cam.snap(model)
 		KEY_I:
 			model.restart_engine()
+		KEY_M:
+			var muted := audio.toggle_mute()
+			hud.banner("已静音 —— 按 M 恢复" if muted else "声音已开启", "info")
 		KEY_P:
 			_toggle_auto()
 		KEY_BACKSPACE:
@@ -408,8 +415,10 @@ func _process(delta: float) -> void:
 	_night = move_toward(_night, _night_target, dt * 1.6)
 	world.set_night(_night)
 	if state == "menu":
+		audio.update(dt, model, false)
 		return
 	if state == "paused" or state == "result" or state == "preflight" or state == "quiz":
+		audio.update(dt, model, false)
 		_refresh_visuals(dt)
 		return
 	# 驾驶中
@@ -420,6 +429,7 @@ func _process(delta: float) -> void:
 				break
 	else:
 		_sim_step(dt)
+	audio.update(dt, model, state == "driving")
 	_refresh_visuals(dt)
 
 
