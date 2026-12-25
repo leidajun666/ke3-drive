@@ -6,6 +6,12 @@
 
 ![主菜单](docs/shots/01_menu.png)
 
+## 直接玩（Windows 免安装）
+
+到 [Releases](https://github.com/leidajun666/ke3-drive/releases/latest) 下载 **`ke3-drive.exe`**（约 105 MB，单文件已内嵌资源包），双击即可运行，不需要安装 Godot。
+
+> 首次启动会由显卡驱动编译管线缓存，可能比之后慢几秒；需要支持 Vulkan 的显卡（Forward+ 渲染）。Windows 10/11 x64。
+
 ## 画面
 
 | 模拟夜间灯光考试 | 行驶中 HUD |
@@ -130,7 +136,13 @@ ke3-drive/
 - **改规则**：`sim/exam_rules.gd` 增删扣分项；判定逻辑在 `sim/exam_session.gd` 的 `_tick_item` / `_tick_globals`。
 - **改路线/考场**：`sim/route_plan.gd` 的 `KEYS`（关键点：位置、目标速度、转向灯、信号灯轴），以及 `sim/course_data.gd` 的道路、路口、限速区定义，`view/course_builder.gd` 会自动按数据重建路面与标线。
 - **换模型**：把下载的 CC0 模型（如 Kenney Car Kit 的 `.glb`）放进 `assets/models/`，在 `CarView` 中实例化即可替换程序化车身（详见 `assets/models/README.md`）。
-- **改装包**：在 `project.godot` 里配置导出预设后，用 Godot 的导出功能即可生成 Windows / Linux / Web 包（当前仓库未附带导出模板）。
+- **打 exe 包**：仓库已带 `export_presets.cfg`（Windows Desktop，x86_64，内嵌 pck）。装好 4.7.2 导出模板后：
+
+  ```bash
+  godot --headless --path ke3-drive --export-release "Windows Desktop" build/windows/ke3-drive.exe
+  ```
+
+  Linux / Web 包同样在 Godot 的「项目 → 导出」里加预设即可。
 
 ## 已知限制
 

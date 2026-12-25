@@ -1,10 +1,11 @@
 # Godot 4
 .godot/
 *.translation
-export_presets.cfg
 build/
 *.pck
 *.exe
 *.zip
 .DS_Store
 Thumbs.db
+# 自动生成的导入元数据
+docs/shots/*.import
