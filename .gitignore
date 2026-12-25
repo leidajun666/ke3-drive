@@ -1,0 +1,10 @@
+# Godot 4
+.godot/
+*.translation
+export_presets.cfg
+build/
+*.pck
+*.exe
+*.zip
+.DS_Store
+Thumbs.db
