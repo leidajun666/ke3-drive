@@ -1,7 +1,7 @@
 # 科目三 · 道路驾驶模拟 —— 项目计划
 
 > 目标：用 Godot 4 做一款 3D 的「科目三（道路驾驶技能考试）」模拟游戏，含**自由练习**与**模拟考试**两种模式，开源到 GitHub。
-> 引擎：Godot 4.7.2（GDScript，Forward+ 渲染，零插件、零外部素材依赖）。
+> 引擎：Godot 4.7.2（GDScript，Forward+ 渲染，零插件；场景/车辆程序化，音效 = 实时合成 + `assets/audio/` 采样）。
 
 ---
 
@@ -149,7 +149,8 @@ ke3-drive/
 │   ├── preflight.gd            上车准备交互
 │   ├── lights_quiz.gd          模拟夜间灯光考试
 │   ├── pause.gd / result.gd    暂停与成绩单
-├── audio/engine_audio.gd       程序化声浪（AudioStreamGenerator 实时合成：引擎脉冲谐波 + 涡轮哨音 + 泄压阀 / 喘振 + 胎响）
+├── audio/engine_audio.gd       声浪（AudioStreamGenerator 实时合成 + 采样调度：引擎谐波 / 涡轮哨音 / 泄压喘振 / 胎尖啸 + 转向灯嘀嗒 / 涡轮循环 / 泄压咻 / 胎响 / 手刹 / 换挡）
+├── assets/audio/*.wav          实录音效采样（TopsTip，来源与裁切说明见 assets/audio/README.md）
 ├── view/skid_marks.gd          漂移胎痕（ImmediateMesh 环形缓冲）
 ├── tests/exam_autopilot_test.gd   无头回归：自动驾驶满分通过整场考试
 ├── tests/drift_test.gd            无头回归：手刹甩尾 / 回正抓地 / 普通过弯不侧滑
@@ -170,14 +171,23 @@ ke3-drive/
 - 换挡：油门中 rpm>2500 升档，rpm<1250 降档（自然实现加减档 2→3→4→2）。
 - 打灯：直接使用路线每段的信号标注（保证 ≥3 秒才发生横向移动）。
 
-### 4.3 声浪与涡轮（`audio/engine_audio.gd`）
+### 4.3 声浪、涡轮与转向灯（`audio/engine_audio.gd` + `assets/audio/`）
 
-- 目标：不引入任何音频素材，也能听到「手动挡教练车 + 涡轮」的味道；网上音效库（Freesound / Pixabay / WattGrowl）要么需登录、要么授权只覆盖视频配音，不适合直接进 MIT 仓库，因此实时合成。
-- 引擎层：`f_fire = rpm/60 × 2`，`sin(f)+0.5sin(2f)+0.24sin(3f)+0.30sin(4f)+…` 叠 6 阶谐波，`0.84+0.16·sin(f/2)` 做怠速不均匀抖动；一阶低通截止 `260 + 0.36·rpm` Hz，油门/转速控制高次谐波亮度；线性同余噪声提供排气嘶声。
-- 涡轮层：`boost` 目标 = 油门 × 转速系数，建压时间常数 ≈ 0.38s、泄压 ≈ 0.2s；哨音 `1300 + 4300·boost·(0.45+0.55·rpm01)` Hz，音高与响度随增压变化；另加进气嘶声。
-- 泄压层：油门从 >0.30 骤降到 <0.12 且 `boost > 0.22` 时触发 0.4~0.64s 的「pssh」噪声爆发（12ms 起音、τ≈95ms 衰减、高通 300Hz）；`boost > 0.62` 时叠加 `stu-tu-tu` 喘振——脉冲频率从 27Hz 降到 12Hz、三次方整形，模拟压气机倒流。
-- 胎响层：侧滑或手刹抱死时叠加 `1080 + 420·v − 140·|slip|` Hz 基频 + 2/3 阶泛音 + 高通噪声，幅度 `0.20 × 滑移强度`。
-- 参考素材：WattGrowl 的 stututu / pssh 说明（马自达 RX-7 涡轮声属「涡轮哨音 + 泄压」）；TopsTip 汽车动作音效合集的 WAV 仅下载到临时目录测量频谱（涡轮主体峰值 1.4–1.9kHz 随速度上扫、胎响 ~1.3kHz），该页 CC BY-NC-SA 且素材源不明，未打包进仓库。
+- 结构：声音 = **实时合成层**（随 rpm / 油门 / 增压 / 侧滑连续变化）+ **采样层**（一次性与循环类音效直接用 WAV，听感真实）。两者都由同一个 `EngineAudio.update(dt, model, active)` 驱动，状态直接取自 `VehicleModel`；无头 / 无声卡（Dummy 驱动）时整体跳过。
+- 采样层（`assets/audio/`，取自 topstip.com 汽车动作音效合集，CC BY-NC-SA；裁切/重采样/归一化为 44.1 kHz 单声道 16-bit PCM，导入 `compress/mode=0`）：
+  - **转向灯** `blinker_tick.wav` / `blinker_tock.wav`：`turn-signal-switch.wav` 的两下真车继电器声（约 650–690 Hz 高「嘀」/ 500 Hz 低「嗒」），各裁 0.15~0.19 s、峰值归一 0.86、-4 dB。播放条件：`lamp_on and fmod(m.clock, 0.72) < 0.36` 的上升沿，高/低交替——与车灯（`CarView`）和 HUD 指示灯同一相位（0.72 s 周期，亮 0.36 s）。
+  - **涡轮哨音** `turbo_spool.wav`：`Turbo-Boost-Acceleration.wav` 稳态段（t=6.10~7.90 s）先做 850 Hz 高通去掉引擎低频，只留哨音与气流，再以 0.25 s 等增益交叉淡化成 1.8 s 无缝循环（接缝处是原波形相邻采样，无跳变）；`AudioStreamWAV.loop_mode = LOOP_FORWARD`。增压 > 0.04 时播放，音量 `0.05 + 0.55·boost`（≤ 0.60）、音高 `0.80 + 0.46·boost + 0.16·rpm01`；停油 / 静音后按 4/s 衰减到 0 停播。
+  - **泄压「咻」** `bov_whoosh.wav`：`Car-Passing-By-Whoosh.wav` 裁 0.38~1.74 s（1.36 s）归一化；收油触发时 `pitch_scale = 1.45 + 0.55·boost`（约 0.7~0.9 s 的「咻——」），音量 `0.22 + 0.48·boost`（≤ 0.70）。与程序化的 pssh / stututu 叠加：采样负责「咻」的主体，合成补高频泄压与喘振细节。
+  - **胎响** `tire_skid.wav`：`Tire-Skid-1.wav` 0.94 s 循环段（含 0.14 s 交叉淡化）；滑移/手刹强度 > 0.03 时播放，音量 `0.04 + 0.42·skid`（≤ 0.46）、音高 `0.90 + 0.24·v/24`。
+  - **手刹** `handbrake.wav`（`Handbrake.wav` 0.33~0.86 s，-5 dB）：`handbrake` 上升沿一次性。
+  - **换挡** `gear_shift.wav`（`Gear-Shift.wav` 0.07~0.52 s，-8 dB）：`gear` 变化且引擎运转时一次性；非驾驶状态只同步 `_prev_gear` / `_prev_hb`，起步或暂停恢复时不会误响。
+- 合成层：
+  - 引擎：`f_fire = rpm/60 × 2`，叠 2/3/4/5/6/8 阶谐波，`0.84 + 0.16·sin(f/2)` 怠速抖动；一阶低通 `260 + 0.36·rpm` Hz；线性同余噪声做排气 / 进气嘶声。
+  - 涡轮：建压时间常数 ≈ 0.38 s、泄压 ≈ 0.2 s；合成哨音 `1050 + 2500·boost·(0.55 + 0.45·rpm01)` Hz、幅度系数 0.055（叠在采样哨音上），进气嘶声 0.04。
+  - 泄压：`throttle > 0.30 → < 0.12` 且 `boost > 0.22` 触发 0.4~0.64 s 高通噪声爆发；`boost > 0.62` 叠 `stu-tu-tu` 喘振（27→12 Hz、三次方整形）。
+  - 胎尖啸：`1080 + 420·v − 140·|slip|` Hz 窄带 + 2/3 阶泛音 + 高通噪声，幅度 0.10（叠在采样胎响上）。
+- 参考：马自达 RX-7 涡轮声的社区说法（WattGrowl 等）= 起压哨音 + 收油泄压（pssh 或 stututu），本车按此组合；采样直链来自 TopsTip 页面，出处与许可（MIT 仅覆盖代码）写进 README 与 `assets/audio/README.md`。
+- 验证：窗口模式下受控脚本（60 fps 输入序列）确认 7 类采样全部触发；`turbo_spool` 在 3.4 s 内回绕 2 次且 `playing=true`（循环无缝工作）；静音后循环停播；截图流程打印 `[shot] sfx` 统计（tick/tock/bov/turbo/skid/handbrake/shift）。
 
 ### 4.4 漂移动力学（`sim/vehicle_model.gd`）
 
@@ -214,5 +224,5 @@ ke3-drive/
 
 - 协议：MIT。仓库：`github.com/leidajun666/ke3-drive`（公开）。
 - README 含：玩法简介、操作表、规则表、截图、如何运行（Godot 4.7+ 打开项目或 `godot --path ke3-drive`）、如何二次开发/替换模型、测试命令。
-- 已追加（M4 之后）：程序化引擎声浪 + 涡轮泄压 / 喘振 + 胎响；自由练习手刹漂移（胎烟 / 胎痕 / 计分）；Windows 单文件 exe 发布。
+- 已追加（M4 之后）：程序化引擎声浪 + 涡轮泄压 / 喘振 + 胎响；自由练习手刹漂移（胎烟 / 胎痕 / 计分）；Windows 单文件 exe 发布；实录音效采样（转向灯嘀嗒、涡轮哨音、泄压咻、胎响循环、手刹、换挡）。
 - 后续可扩展：更多考场路线、雨天/夜间、AI 车流、本地成绩榜、纯油门起漂 / 回火放炮、语音播报。

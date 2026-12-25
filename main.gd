@@ -646,5 +646,6 @@ func _run_shots() -> void:
 			await _save_shot("14_drift_exit.png")
 	_scripted = false
 	_fast_steps = 1
+	print("[shot] sfx ", audio.played)
 	print("[shot] done")
 	get_tree().quit()
